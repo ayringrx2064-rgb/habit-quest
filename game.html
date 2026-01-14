@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>HabitQuest Mobile</title>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --neon-blue: #00f3ff;
+            --neon-pink: #ff00ff;
+            --bg-dark: #05050a;
+            --card-bg: #11111d;
+            --hp-red: #ff4d4d;
+            --xp-green: #39ff14;
+            --gold: #ffcf33;
+        }
+
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+        body {
+            background-color: var(--bg-dark);
+            color: white;
+            font-family: 'Segoe UI', sans-serif; /* Cleaner for mobile text */
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        h1, h2, h3, .orbitron { font-family: 'Orbitron', sans-serif; }
+
+        /* --- MOBILE HUD (Sticky Top) --- */
+        .mobile-hud {
+            position: sticky;
+            top: 0;
+            width: 100%;
+            background: rgba(10, 10, 26, 0.95);
+            backdrop-filter: blur(10px);
+            z-index: 100;
+            padding: 10px 15px;
+            border-bottom: 2px solid var(--neon-blue);
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+
+        .hud-item { display: flex; align-items: center; gap: 5px; font-size: 0.9rem; font-weight: bold; }
+
+        /* --- BOSS STAGE (Responsive) --- */
+        .boss-container {
+            width: 100%;
+            max-width: 500px;
+            padding: 20px;
+            text-align: center;
+            background: radial-gradient(circle at top, #16162d, #05050a);
+        }
+
+        #boss-sprite { 
+            font-size: 70px; 
+            margin: 10px 0; 
+            display: inline-block; 
+            filter: drop-shadow(0 0 10px var(--neon-pink));
+        }
+
+        /* Progress Bars */
+        .bar-wrap { width: 100%; background: #222; height: 8px; border-radius: 4px; margin: 4px 0 12px 0; overflow: hidden; }
+        .bar-fill { height: 100%; transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1); }
+
+        /* --- SCROLLABLE QUEST LIST --- */
+        .quest-list {
+            width: 100%;
+            padding: 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            padding-bottom: 100px; /* Space for bottom actions */
+        }
+
+        .quest-card {
+            background: var(--card-bg);
+            border-radius: 15px;
+            padding: 18px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border: 1px solid #222;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+        }
+
+        /* --- TOUCH BUTTONS --- */
+        .btn-action {
+            background: linear-gradient(45deg, var(--neon-blue), #00a2ff);
+            border: none;
+            color: black;
+            padding: 12px 20px;
+            border-radius: 10px;
+            font-weight: bold;
+            font-family: 'Orbitron';
+            font-size: 0.8rem;
+            min-width: 100px; /* Bigger tap area */
+            cursor: pointer;
+        }
+
+        .btn-attack { background: linear-gradient(45deg, var(--neon-pink), #bc00bc); color: white; }
+
+        .btn-action:disabled { background: #333; color: #666; }
+
+        /* --- FLOATING ADD BUTTON --- */
+        .fab {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            width: 60px;
+            height: 60px;
+            background: var(--xp-green);
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 30px;
+            color: black;
+            box-shadow: 0 5px 15px rgba(57, 255, 20, 0.4);
+            border: none;
+            z-index: 1000;
+        }
+
+        /* Modals */
+        .modal {
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.9); z-index: 2000; padding: 30px;
+        }
+        .modal-content {
+            background: var(--card-bg); padding: 20px; border-radius: 20px;
+            border: 1px solid var(--neon-blue); max-height: 80vh; overflow-y: auto;
+        }
+
+        /* Animations */
+        @keyframes damage { 0% { transform: scale(1); } 50% { transform: scale(1.2); filter: brightness(2); } 100% { transform: scale(1); } }
+        .hit { animation: damage 0.2s; }
+    </style>
+</head>
+<body>
+
+    <div class="mobile-hud">
+        <div class="hud-item"><span style="color:var(--gold)">💰</span> <span id="gold">0</span></div>
+        <div class="hud-item"><span style="color:var(--xp-green)">LVL</span> <span id="lvl">1</span></div>
+        <div class="hud-item" onclick="toggleModal('bestiary')" style="cursor:pointer">📜 BESTIARY</div>
+        <div class="hud-item" onclick="toggleModal('shop')" style="cursor:pointer">🛒 SHOP</div>
+    </div>
+
+    <div class="boss-container">
+        <div id="chest" onclick="claimChest()" style="font-size: 1.5rem; margin-bottom: 10px; cursor: pointer;">🎁 <small id="chest-timer" style="font-size: 0.7rem; font-family: 'Orbitron';">READY</small></div>
+        
+        <div id="boss-sprite">👾</div>
+        
+        <div style="text-align: left; font-size: 0.7rem; font-family: 'Orbitron'; color: var(--hp-red);">BOSS HP</div>
+        <div class="bar-wrap"><div id="boss-hp" class="bar-fill" style="background: var(--hp-red); width: 100%;"></div></div>
+        
+        <div style="text-align: left; font-size: 0.7rem; font-family: 'Orbitron'; color: var(--xp-green);">XP PROGRESS</div>
+        <div class="bar-wrap"><div id="xp-bar" class="bar-fill" style="background: var(--xp-green); width: 0%;"></div></div>
+    </div>
+
+    <div class="quest-list" id="quest-list">
+        </div>
+
+    <button class="fab" onclick="addHabit()">+</button>
+
+    <div id="shop" class="modal" onclick="closeModals(event)">
+        <div class="modal-content">
+            <h2 class="orbitron">ARMORY</h2>
+            <div id="shop-list"></div>
+            <button class="btn-action" style="width: 100%; margin-top: 20px;" onclick="toggleModal('shop')">CLOSE</button>
+        </div>
+    </div>
+
+    <div id="bestiary" class="modal" onclick="closeModals(event)">
+        <div class="modal-content">
+            <h2 class="orbitron">DEFEATED</h2>
+            <div id="boss-log" style="font-size: 2rem; display: flex; flex-wrap: wrap; gap: 10px;"></div>
+            <button class="btn-action" style="width: 100%; margin-top: 20px;" onclick="toggleModal('bestiary')">CLOSE</button>
+        </div>
+    </div>
+
+    <script>
+        const sfx = {
+            hit: new Audio('https://assets.mixkit.co/active_storage/sfx/2571/2571-preview.mp3'),
+            level: new Audio('https://assets.mixkit.co/active_storage/sfx/1435/1435-preview.mp3'),
+            coin: new Audio('https://assets.mixkit.co/active_storage/sfx/2000/2000-preview.mp3')
+        };
+
+        const bossIcons = ["👾", "👹", "🐉", "💀", "🤖", "👽", "🐙"];
+        const weapons = [
+            { id: 0, name: "Wooden Stick", dmg: 20, price: 0, icon: "🥖" },
+            { id: 1, name: "Iron Sword", dmg: 50, price: 500, icon: "⚔" },
+            { id: 2, name: "Magic Wand", dmg: 120, price: 1500, icon: "🪄" }
+        ];
+
+        let state = JSON.parse(localStorage.getItem('hq_mobile_state')) || {
+            gold: 0, lvl: 1, xp: 0, bossHp: 100, bossMax: 100, 
+            weapon: 0, owned: [0], bossDefeated: [], lastChest: 0, bossIdx: 0
+        };
+        let habits = JSON.parse(localStorage.getItem('hq_mobile_habits')) || [];
+
+        function addHabit() {
+            const h = prompt("New Daily Habit:");
+            if(h) {
+                habits.push({ id: Date.now(), name: h, streak: 0, lastDone: null });
+                render();
+            }
+        }
+
+        function attack(id) {
+            const today = new Date().toDateString();
+            const habit = habits.find(x => x.id === id);
+            if(habit.lastDone === today) return;
+
+            // Logic
+            const dmg = weapons[state.weapon].dmg + (habit.streak * 5);
+            state.bossHp -= dmg;
+            state.gold += 10;
+            state.xp += 20;
+            habit.streak++;
+            habit.lastDone = today;
+
+            // Visual/Audio
+            sfx.hit.currentTime = 0; sfx.hit.play();
+            document.getElementById('boss-sprite').classList.add('hit');
+            setTimeout(() => document.getElementById('boss-sprite').classList.remove('hit'), 200);
+
+            if(state.bossHp <= 0) {
+                sfx.level.play();
+                state.bossDefeated.push(bossIcons[state.bossIdx]);
+                state.bossIdx = (state.bossIdx + 1) % bossIcons.length;
+                state.bossMax += 100;
+                state.bossHp = state.bossMax;
+                state.gold += 100;
+                confetti({ particleCount: 150, origin: { y: 0.6 } });
+            }
+
+            if(state.xp >= 100) {
+                state.lvl++;
+                state.xp = 0;
+            }
+
+            render();
+        }
+
+        function claimChest() {
+            const now = Date.now();
+            if(now - state.lastChest > 86400000) {
+                state.gold += 200;
+                state.lastChest = now;
+                sfx.coin.play();
+                alert("You found 200 Gold!");
+                render();
+            }
+        }
+
+        function toggleModal(id) {
+            const el = document.getElementById(id);
+            el.style.display = el.style.display === 'block' ? 'none' : 'block';
+            if(id === 'shop') renderShop();
+            if(id === 'bestiary') document.getElementById('boss-log').innerText = state.bossDefeated.join(' ');
+        }
+
+        function renderShop() {
+            const list = document.getElementById('shop-list');
+            list.innerHTML = '';
+            weapons.forEach(w => {
+                const isOwned = state.owned.includes(w.id);
+                list.innerHTML += `
+                    <div style="display:flex; justify-content:space-between; align-items:center; padding:15px 0; border-bottom:1px solid #333;">
+                        <span>${w.icon} ${w.name} (${w.dmg} DMG)</span>
+                        <button class="btn-action" onclick="${isOwned ? `equip(${w.id})` : `buy(${w.id})`}">
+                            ${state.weapon === w.id ? 'EQUIPPED' : (isOwned ? 'EQUIP' : w.price+'g')}
+                        </button>
+                    </div>`;
+            });
+        }
+
+        function buy(id) {
+            if(state.gold >= weapons[id].price) {
+                state.gold -= weapons[id].price;
+                state.owned.push(id);
+                render(); renderShop();
+            }
+        }
+
+        function equip(id) { state.weapon = id; render(); renderShop(); }
+
+        function render() {
+            localStorage.setItem('hq_mobile_state', JSON.stringify(state));
+            localStorage.setItem('hq_mobile_habits', JSON.stringify(habits));
+
+            document.getElementById('gold').innerText = state.gold;
+            document.getElementById('lvl').innerText = state.lvl;
+            document.getElementById('boss-hp').style.width = (state.bossHp / state.bossMax * 100) + "%";
+            document.getElementById('xp-bar').style.width = state.xp + "%";
+            document.getElementById('boss-sprite').innerText = bossIcons[state.bossIdx];
+
+            const list = document.getElementById('quest-list');
+            const today = new Date().toDateString();
+            list.innerHTML = '';
+            habits.forEach(h => {
+                const done = h.lastDone === today;
+                list.innerHTML += `
+                    <div class="quest-card">
+                        <div>
+                            <div class="orbitron" style="font-size:0.9rem;">${h.name}</div>
+                            <div style="color:var(--gold); font-size:0.7rem;">STREAK: ${h.streak} 🔥</div>
+                        </div>
+                        <button class="btn-action btn-attack" ${done ? 'disabled' : ''} onclick="attack(${h.id})">
+                            ${done ? 'DONE' : 'ATTACK'}
+                        </button>
+                    </div>`;
+            });
+        }
+
+        render();
+    </script>
+</body>
+</html>
